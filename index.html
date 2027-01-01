@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Watch Pong Smooth</title>
+  <title>Watch Pong</title>
   <style>
     * {
       margin: 0;
@@ -16,35 +16,21 @@
       overflow-x: hidden;
       overscroll-behavior: none;
     }
-    #scroll-space {
-      width: 100%;
-      position: relative;
-    }
     canvas {
-      /* position: sticky locks to watchOS's hardware scroll thread without jitter */
-      position: -webkit-sticky;
-      position: sticky;
-      top: 0;
-      left: 0;
       display: block;
-      width: 100vw;
-      height: 100vh;
+      width: 100%;
     }
   </style>
 </head>
 <body>
-  <div id="scroll-space">
-    <canvas id="pong"></canvas>
-  </div>
+  <canvas id="pong"></canvas>
 
   <script>
     const canvas = document.getElementById('pong');
     const ctx = canvas.getContext('2d');
-    const scrollSpace = document.getElementById('scroll-space');
 
     let screenW = window.innerWidth;
     let screenH = window.innerHeight;
-
     let courtW = screenW - 12;
     let courtH = screenH - 24;
     const paddleW = 5;
@@ -59,24 +45,27 @@
       courtH = screenH - 24;
       maxTravel = Math.max(40, courtH - paddleH);
 
-      // Set the scrollable wrapper height to screen + paddle travel distance
-      scrollSpace.style.height = (screenH + maxTravel) + 'px';
+      const totalPageHeight = screenH + maxTravel;
+      document.documentElement.style.height = totalPageHeight + 'px';
+      document.body.style.height = totalPageHeight + 'px';
 
-      // Keep canvas sized strictly to the visible watch screen (faster & sharper)
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = screenW * dpr;
-      canvas.height = screenH * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = screenW;
+      canvas.height = totalPageHeight;
+      canvas.style.height = totalPageHeight + 'px';
     }
 
     window.addEventListener('resize', setupLayout);
     setupLayout();
 
-    // Start scrolled halfway
+    // Start scrolled halfway so paddle starts in the middle
     window.addEventListener('load', () => {
       window.scrollTo(0, maxTravel / 2);
+      draw();
     });
-    setTimeout(() => window.scrollTo(0, maxTravel / 2), 100);
+    setTimeout(() => {
+      window.scrollTo(0, maxTravel / 2);
+      draw();
+    }, 100);
 
     let playerY = maxTravel / 2;
     let prevPlayerY = playerY;
@@ -96,14 +85,8 @@
       vy: 0
     };
 
-    function syncPaddleToCrown() {
-      const currentScroll = Math.max(0, Math.min(maxTravel, window.scrollY));
-      playerY = currentScroll;
-    }
-
-    // Immediate redraw on scroll eliminates lag between Crown turn and paddle movement
+    // Immediate redraw on every Crown scroll tick eliminates jitter
     window.addEventListener('scroll', () => {
-      syncPaddleToCrown();
       if (waitingToServe) serveBall();
       draw();
     }, { passive: true });
@@ -132,7 +115,8 @@
     }
 
     function update() {
-      syncPaddleToCrown();
+      const currentScroll = Math.max(0, Math.min(maxTravel, window.scrollY));
+      playerY = currentScroll;
       playerVelY = playerY - prevPlayerY;
       prevPlayerY = playerY;
 
@@ -212,11 +196,15 @@
     }
 
     function draw() {
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, screenW, screenH);
+      const scrollOffset = Math.max(0, Math.min(maxTravel, window.scrollY));
+      playerY = scrollOffset;
 
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Shifts the court down by exact scrollY so it stays centered on your screen
       const boxX = (screenW - courtW) / 2;
-      const boxY = (screenH - courtH) / 2;
+      const boxY = scrollOffset + (screenH - courtH) / 2;
 
       ctx.save();
       ctx.translate(boxX, boxY);
