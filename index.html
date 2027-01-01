@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Watch Pong Box</title>
+  <title>Watch Pong Smooth</title>
   <style>
     * {
       margin: 0;
@@ -13,35 +13,43 @@
     html, body {
       background-color: #000;
       width: 100%;
-      /* Page height = Screen height + Court travel distance */
-      height: 300px; 
       overflow-x: hidden;
+      overscroll-behavior: none;
+    }
+    #scroll-space {
+      width: 100%;
+      position: relative;
     }
     canvas {
+      /* position: sticky locks to watchOS's hardware scroll thread without jitter */
+      position: -webkit-sticky;
+      position: sticky;
+      top: 0;
+      left: 0;
       display: block;
-      width: 100%;
-      height: 100%;
+      width: 100vw;
+      height: 100vh;
     }
   </style>
 </head>
 <body>
-  <canvas id="pong"></canvas>
+  <div id="scroll-space">
+    <canvas id="pong"></canvas>
+  </div>
 
   <script>
     const canvas = document.getElementById('pong');
     const ctx = canvas.getContext('2d');
+    const scrollSpace = document.getElementById('scroll-space');
 
     let screenW = window.innerWidth;
     let screenH = window.innerHeight;
 
-    // Court dimensions (fits comfortably in the middle of the watch)
     let courtW = screenW - 12;
     let courtH = screenH - 24;
     const paddleW = 5;
     const paddleH = 34;
     const paddleOffset = 6;
-
-    // The exact distance the paddle can travel inside the court
     let maxTravel = courtH - paddleH;
 
     function setupLayout() {
@@ -51,25 +59,25 @@
       courtH = screenH - 24;
       maxTravel = Math.max(40, courtH - paddleH);
 
-      // Make the webpage taller than the screen by the exact paddle travel distance
-      const totalPageHeight = screenH + maxTravel;
-      document.documentElement.style.height = totalPageHeight + 'px';
-      document.body.style.height = totalPageHeight + 'px';
+      // Set the scrollable wrapper height to screen + paddle travel distance
+      scrollSpace.style.height = (screenH + maxTravel) + 'px';
 
-      canvas.width = screenW;
-      canvas.height = totalPageHeight;
+      // Keep canvas sized strictly to the visible watch screen (faster & sharper)
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = screenW * dpr;
+      canvas.height = screenH * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     window.addEventListener('resize', setupLayout);
     setupLayout();
 
-    // Start scrolled halfway so the paddle begins in the middle of the box
+    // Start scrolled halfway
     window.addEventListener('load', () => {
       window.scrollTo(0, maxTravel / 2);
     });
     setTimeout(() => window.scrollTo(0, maxTravel / 2), 100);
 
-    // Local court coordinates (0 to courtH)
     let playerY = maxTravel / 2;
     let prevPlayerY = playerY;
     let playerVelY = 0;
@@ -88,8 +96,16 @@
       vy: 0
     };
 
+    function syncPaddleToCrown() {
+      const currentScroll = Math.max(0, Math.min(maxTravel, window.scrollY));
+      playerY = currentScroll;
+    }
+
+    // Immediate redraw on scroll eliminates lag between Crown turn and paddle movement
     window.addEventListener('scroll', () => {
+      syncPaddleToCrown();
       if (waitingToServe) serveBall();
+      draw();
     }, { passive: true });
 
     canvas.addEventListener('click', () => {
@@ -116,11 +132,7 @@
     }
 
     function update() {
-      // Read exact scroll amount (clamped between 0 and maxTravel)
-      const currentScroll = Math.max(0, Math.min(maxTravel, window.scrollY));
-      
-      // Paddle position inside the court matches the scroll position
-      playerY = currentScroll;
+      syncPaddleToCrown();
       playerVelY = playerY - prevPlayerY;
       prevPlayerY = playerY;
 
@@ -131,7 +143,6 @@
         ball.x += ball.vx / steps;
         ball.y += ball.vy / steps;
 
-        // Bounce strictly off top and bottom of the white box
         if (ball.y - ball.r <= 0) {
           ball.y = ball.r;
           ball.vy = Math.abs(ball.vy);
@@ -178,7 +189,7 @@
         }
       }
 
-      // AI tracking inside court bounds
+      // AI tracking
       const aiCenter = aiY + paddleH / 2;
       const aiSpeed = 2.4;
       if (ball.vx > 0) {
@@ -202,12 +213,10 @@
 
     function draw() {
       ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, screenW, screenH);
 
-      // Move the court down by exact window.scrollY so it stays visually frozen on screen
-      const scrollOffset = Math.max(0, Math.min(maxTravel, window.scrollY));
       const boxX = (screenW - courtW) / 2;
-      const boxY = scrollOffset + (screenH - courtH) / 2;
+      const boxY = (screenH - courtH) / 2;
 
       ctx.save();
       ctx.translate(boxX, boxY);
@@ -234,7 +243,7 @@
       ctx.fillText(playerScore, courtW / 4, 20);
       ctx.fillText(aiScore, (courtW * 3) / 4, 20);
 
-      // Player paddle (stays at exact same screen height while box shifts around it!)
+      // Player paddle
       ctx.fillStyle = '#0f0';
       ctx.fillRect(paddleOffset, playerY, paddleW, paddleH);
 
