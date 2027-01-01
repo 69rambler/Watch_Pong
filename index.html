@@ -8,48 +8,28 @@
     html, body {
       margin: 0;
       padding: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden; /* Locks the main screen so watchOS cannot drag the canvas */
       background-color: #000;
-      position: fixed;
-      inset: 0;
+      height: 1400px; /* Allows Digital Crown to scroll the page */
+      overflow-x: hidden;
+      overscroll-behavior: none;
     }
     canvas {
-      position: absolute;
+      position: fixed;
       top: 0;
       left: 0;
-      width: 100%;
-      height: 100%;
+      width: 100vw;
+      height: 100vh;
       display: block;
-      z-index: 1;
-      pointer-events: none; /* Lets Digital Crown & touches pass straight to the scroll box */
-    }
-    #crown-scroller {
-      position: absolute;
-      inset: 0;
-      overflow-y: scroll;
-      -webkit-overflow-scrolling: touch;
-      z-index: 2;
-      opacity: 0; /* Invisible scroll layer that captures Digital Crown rotation */
-    }
-    #scroll-track {
-      height: 1400px;
-      width: 100%;
+      will-change: transform;
     }
   </style>
 </head>
 <body>
   <canvas id="pong"></canvas>
-  <div id="crown-scroller">
-    <div id="scroll-track"></div>
-  </div>
 
   <script>
     const canvas = document.getElementById('pong');
     const ctx = canvas.getContext('2d');
-    const scroller = document.getElementById('crown-scroller');
-    const track = document.getElementById('scroll-track');
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -79,26 +59,45 @@
       vy: 0
     };
 
-    // Center the hidden scroll track on load
+    // Start in the middle of the scroll track
     function centerScroll() {
-      const maxScroll = track.offsetHeight - scroller.clientHeight;
-      scroller.scrollTop = maxScroll / 2;
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (maxScroll > 0) window.scrollTo(0, maxScroll / 2);
     }
     window.addEventListener('load', centerScroll);
-    setTimeout(centerScroll, 100);
+    setTimeout(centerScroll, 150);
 
-    // Read scroll position from the hidden container instead of the window
-    scroller.addEventListener('scroll', () => {
-      const maxScroll = track.offsetHeight - scroller.clientHeight;
+    // 1. Digital Crown Control (via window scroll + visualViewport lock)
+    function syncCrown() {
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
       if (maxScroll > 0) {
-        const fraction = Math.max(0, Math.min(1, scroller.scrollTop / maxScroll));
+        const fraction = Math.max(0, Math.min(1, window.scrollY / maxScroll));
         playerY = fraction * (canvas.height - paddleH);
       }
+      // Counteract watchOS scroll shifting using visualViewport offset
+      if (window.visualViewport) {
+        canvas.style.transform = `translateY(${window.visualViewport.offsetTop}px)`;
+      }
+    }
+
+    window.addEventListener('scroll', () => {
+      syncCrown();
       if (waitingToServe) serveBall();
     }, { passive: true });
 
-    // Tap anywhere to serve
-    scroller.addEventListener('click', () => {
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('scroll', syncCrown, { passive: true });
+    }
+
+    // 2. Backup Touch-Drag Control (in case you also want to slide with a finger)
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const touch = e.touches[0];
+      playerY = Math.max(0, Math.min(canvas.height - paddleH, touch.clientY - paddleH / 2));
+      if (waitingToServe) serveBall();
+    }, { passive: false });
+
+    canvas.addEventListener('click', () => {
       if (waitingToServe) serveBall();
     });
 
@@ -122,6 +121,11 @@
     }
 
     function update() {
+      // Continuously keep canvas pinned to the visible watch screen
+      if (window.visualViewport) {
+        canvas.style.transform = `translateY(${window.visualViewport.offsetTop}px)`;
+      }
+
       playerVelY = playerY - prevPlayerY;
       prevPlayerY = playerY;
 
@@ -132,7 +136,6 @@
         ball.x += ball.vx / steps;
         ball.y += ball.vy / steps;
 
-        // Top & bottom wall bounce
         if (ball.y - ball.r <= 0) {
           ball.y = ball.r;
           ball.vy = Math.abs(ball.vy);
@@ -141,7 +144,7 @@
           ball.vy = -Math.abs(ball.vy);
         }
 
-        // Player paddle collision (Left)
+        // Player paddle collision
         if (
           ball.vx < 0 &&
           ball.x - ball.r <= paddleOffset + paddleW &&
@@ -159,7 +162,7 @@
           ball.x = paddleOffset + paddleW + ball.r;
         }
 
-        // AI paddle collision (Right)
+        // AI paddle collision
         const aiX = canvas.width - paddleOffset - paddleW;
         if (
           ball.vx > 0 &&
